@@ -34,7 +34,7 @@ export function people(f) {
   for (const c of f.cast) names.push(c.split(" (")[0].trim());
   return [...new Set(names)].filter(n => n && !bad.test(n) && (n.includes(" ") || n.length >= 5));
 }
-const DISTINCT = new Set(["reptilia", "cavendish", "sweatbox", "replacer"]); // rare words, safe to match on title alone
+const DISTINCT = new Set(["cavendish", "sweatbox", "replacer"]); // rare words, safe to match on title alone
 const isGeneric = f => (OVERRIDES[f.id]?.needPerson ?? (f.title.split(/\s+/).length <= 2 && !DISTINCT.has(f.id)));
 
 export function buildQuery(f) {
@@ -45,13 +45,14 @@ export function buildQuery(f) {
   return t + (isGeneric(f) && ps.length ? " (" + ps.join(" OR ") + ")" : " (film OR movie)") + " when:90d";
 }
 
+const NOISE = /\b(book review|novel review|audiobook|paperback|giveaway|firearm|shotgun|rifle|stock for|coupon|horoscope)\b/i;
 export function relevant(f, headline) {
+  if (NOISE.test(headline)) return false;
   const h = norm(headline), o = OVERRIDES[f.id] || {};
-  const titleHit = h.includes(norm(f.title));
   const personHit = people(f).some(p => h.includes(norm(p)));
   if (o.query) return personHit;
-  if (isGeneric(f)) return titleHit && personHit;
-  return titleHit || (personHit && /\b(film|movie|trailer|cast|casting|release|premiere)\b/.test(h));
+  if (!h.includes(norm(f.title))) return false;      // the film's title must appear
+  return isGeneric(f) ? personHit : true;            // short/common titles also need a cast or director name
 }
 
 export function classify(h) {
@@ -123,7 +124,7 @@ async function main() {
   const out = { generatedAt: new Date().toISOString(), news: {}, films: { ...(prev.films || {}) } };
   let newsErr = 0, newCount = 0;
   for (const f of films) {
-    const old = prev.news?.[f.id] || [];
+    const old = (prev.news?.[f.id] || []).filter(n => n.s === "TMDB" || relevant(f, n.h)); // re-check old items too
     let fresh = [];
     try { fresh = await filmNews(f); } catch (e) { newsErr++; console.log("news fail", f.id, e.message); }
     const seen = new Set(), merged = [];
@@ -148,7 +149,7 @@ async function main() {
           out.films[f.id] = ex;
           if (ex.trailerUrl && ex.trailerUrl !== before.trailerUrl)
             out.news[f.id].unshift({ d: today, t: "trailer", h: "A trailer or teaser is listed for " + f.title, p: "TMDB lists a new video.", s: "TMDB", u: ex.trailerUrl });
-          if (ex.releaseDate && ex.releaseDate !== before.releaseDate)
+          if (ex.releaseDate && ex.releaseDate !== before.releaseDate && ex.releaseDate > today)
             out.news[f.id].unshift({ d: today, t: "release", h: "Release date listed: " + ex.releaseDate, p: "TMDB shows a release date for " + f.title + ".", s: "TMDB", u: ex.tmdbUrl });
         }
       } catch (e) { console.log("tmdb fail", f.id, e.message); }
