@@ -23,7 +23,8 @@ const query = raw.replace(/\(?\b20[2-3]\d\b\)?/, "").replace(/\s+/g, " ").trim()
 if (!query) { say(false, "I couldn't read a film title from that request. Use the form `Add: Film Title 2027`."); process.exit(0); }
 if (!KEY) { say(false, "The TMDB key isn't set up, so I can't look films up."); process.exit(0); }
 
-const res = await tmdb("/search/movie", { query, include_adult: "false", ...(year ? { year } : {}) });
+let res = await tmdb("/search/movie", { query, include_adult: "false", ...(year ? { year } : {}) });
+if (!(res.results || []).length && year) res = await tmdb("/search/movie", { query, include_adult: "false" }); // the year can be off by one, so retry without it
 const cands = (res.results || []).slice(0, 5);
 if (!cands.length) { say(false, `I couldn't find "${query}" on TMDB. Try the exact title, or add the year (for example \`Add: ${query} 2027\`).`); process.exit(0); }
 
