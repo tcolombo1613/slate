@@ -1,0 +1,42 @@
+name: Add requested film
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: write
+  issues: write
+concurrency:
+  group: slate-data
+  cancel-in-progress: false
+jobs:
+  add:
+    if: startsWith(github.event.issue.title, 'Add:') && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Add the film
+        env:
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+        run: |
+          node scripts/add-film.mjs
+          if grep -q '"ok":true' /tmp/result.json; then node scripts/update.mjs; fi
+      - name: Save changes
+        run: |
+          git config user.name "slate-bot"
+          git config user.email "slate-bot@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet || (git commit -m "Add requested film" && git pull --rebase -q && git push)
+      - name: Reply and close the request
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let msg = "Something went wrong while adding this film. Please try again, or ask Claude to look.";
+            try { msg = JSON.parse(fs.readFileSync('/tmp/result.json', 'utf8')).message; } catch (e) {}
+            await github.rest.issues.createComment({ ...context.repo, issue_number: context.issue.number, body: msg });
+            await github.rest.issues.update({ ...context.repo, issue_number: context.issue.number, state: 'closed' });

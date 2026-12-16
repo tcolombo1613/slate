@@ -253,7 +253,11 @@ const ART={
 "untitled-texas-chainsaw-massacre":{acc:"#9c3d0a",bg:"linear-gradient(180deg,#e9a23b,#3b1a08 70%,#0a0402)",fg:"#ffe9c0",ts:"font:900 italic 10.5cqw/1 Georgia,serif;text-transform:uppercase;letter-spacing:.03em",
  svg:SV+'<circle cx="100" cy="110" r="46" fill="#ffd58a" fill-opacity=".85"/><g fill="#0a0402"><rect x="50" y="150" width="90" height="70"/><polygon points="42,150 95,108 148,150"/><rect x="150" y="120" width="6" height="100"/><path d="M153 118L130 100M153 118L176 100M153 118L130 136M153 118L176 136" stroke="#0a0402" stroke-width="5"/><rect x="0" y="218" width="200" height="82"/></g><rect x="70" y="166" width="14" height="18" fill="#ffb347"/><g fill="#ffe9c0" fill-opacity=".8"><rect x="30" y="240" width="60" height="12" rx="4"/><rect x="86" y="234" width="60" height="8" rx="2"/></g></svg>'}
 };
-function poster(f){const p=ART[f.id];return '<div class="poster" style="background:'+p.bg+';color:'+p.fg+'">'+p.svg+'<small>Slate</small><span style="'+p.ts+'">'+esc(f.title)+'</span></div>'}
+function autoArt(f){let h=0;for(const c of f.id)h=(h*31+c.charCodeAt(0))%360;
+  const a="hsl("+h+",60%,38%)",b="hsl("+((h+40)%360)+",55%,12%)",c="hsl("+h+",80%,75%)";
+  return {acc:a,bg:"linear-gradient(170deg,"+a+","+b+")",fg:"#fff",ts:"font:800 italic 12cqw/1.05 Georgia,serif;text-transform:uppercase",
+    svg:SV+'<circle cx="100" cy="110" r="52" fill="'+c+'" fill-opacity=".25"/><circle cx="100" cy="110" r="30" fill="none" stroke="'+c+'" stroke-width="2"/><path d="M0 230Q50 200 100 230T200 225V300H0Z" fill="#000" fill-opacity=".35"/></svg>'}}
+function poster(f){const p=ART[f.id]||autoArt(f);return '<div class="poster" style="background:'+p.bg+';color:'+p.fg+'">'+p.svg+'<small>Slate</small><span style="'+p.ts+'">'+esc(f.title)+'</span></div>'}
 function newsCard(n,f,showFilm){return '<a class="news" href="'+esc(n.u)+'" target="_blank" rel="noopener"><span class="tag">'+TAGNAME[n.t]+(showFilm?' · '+esc(f.title):'')+'</span><h3>'+esc(n.h)+'</h3><p>'+esc(n.p)+'</p><div class="src">'+esc(n.s)+' · '+fmt(n.d)+(n.auto?' · auto':'')+' ↗</div></a>'}
 function toggle(id){const i=follow.indexOf(id);i<0?follow.push(id):follow.splice(i,1);save();render()}
 window.toggle=toggle;
@@ -277,9 +281,9 @@ function filtered(){let a=FILMS.filter(f=>{if(fq){const q=fq.toLowerCase();if(!(
 function gridHtml(){const a=filtered();const none=ff=="following"&&!follow.length?"You’re not following any films yet. Tap + Follow on a film to add it here.":"No films match. Try a different search or filter.";return {n:a.length,h:a.length?'<div class="grid">'+a.map(cardHtml).join("")+'</div>':'<p class="empty">'+none+'</p>'}}
 function updateGrid(){const g=gridHtml();document.getElementById("grid").innerHTML=g.h;document.getElementById("count").textContent="Showing "+g.n+" of "+FILMS.length}
 window.setQ=v=>{fq=v;updateGrid()};window.setFF=k=>{ff=k;render()};window.setFS=k=>{fs=k;render()};
-function filmsView(){const g=gridHtml();return '<input id="q" class="search" type="search" placeholder="Search title, director or cast" value="'+esc(fq)+'" oninput="setQ(this.value)" autocomplete="off"><div class="chips">'+Object.keys(FILTERS).map(k=>'<button class="chip'+(ff==k?' on':'')+'" onclick="setFF(\''+k+'\')">'+FILTERS[k]+'</button>').join("")+'</div><div class="chips" style="padding-top:0"><button class="chip'+(fs=="news"?' on':'')+'" onclick="setFS(\'news\')">Latest news</button><button class="chip'+(fs=="az"?' on':'')+'" onclick="setFS(\'az\')">A–Z</button></div><div class="sub" id="count">Showing '+g.n+' of '+FILMS.length+'</div><div id="grid">'+g.h+'</div><div class="box" style="margin-top:16px">Want another film on Slate? Ask Claude to add it and gather its news.</div>'}
+function filmsView(){const g=gridHtml();return '<input id="q" class="search" type="search" placeholder="Search title, director or cast" value="'+esc(fq)+'" oninput="setQ(this.value)" autocomplete="off"><div class="chips">'+Object.keys(FILTERS).map(k=>'<button class="chip'+(ff==k?' on':'')+'" onclick="setFF(\''+k+'\')">'+FILTERS[k]+'</button>').join("")+'</div><div class="chips" style="padding-top:0"><button class="chip'+(fs=="news"?' on':'')+'" onclick="setFS(\'news\')">Latest news</button><button class="chip'+(fs=="az"?' on':'')+'" onclick="setFS(\'az\')">A–Z</button></div><div class="sub" id="count">Showing '+g.n+' of '+FILMS.length+'</div><div id="grid">'+g.h+'</div><div class="box" style="margin-top:16px"><h4>Request a film</h4><input id="rq" class="search" placeholder="Title, and the year if you know it" style="margin:0 0 8px"><button class="btn on" style="margin:0" onclick="reqFilm()">Request on GitHub</button><div class="sub" style="margin-top:8px">Opens GitHub with the request filled in. Tap Submit there, and the film shows up here within a few minutes.</div></div>'}
 function filmsViewOld(){
-  return '<div class="grid">'+FILMS.map(f=>{const on=follow.includes(f.id);return '<div class="film"><a href="#film-'+f.id+'" style="text-decoration:none;color:inherit">'+poster(f)+'<div class="meta"><b>'+esc(f.title)+'</b><span>Dir. '+esc(f.dir)+'</span></div></a><div style="padding:0 12px 12px"><button class="btn'+(on?' on':'')+'" onclick="toggle(\''+f.id+'\')">'+(on?'✓ Following':'+ Follow')+'</button></div></div>'}).join("")+'</div><div class="box" style="margin-top:16px">Want another film on Slate? Ask Claude to add it and gather its news.</div>';
+  return '<div class="grid">'+FILMS.map(f=>{const on=follow.includes(f.id);return '<div class="film"><a href="#film-'+f.id+'" style="text-decoration:none;color:inherit">'+poster(f)+'<div class="meta"><b>'+esc(f.title)+'</b><span>Dir. '+esc(f.dir)+'</span></div></a><div style="padding:0 12px 12px"><button class="btn'+(on?' on':'')+'" onclick="toggle(\''+f.id+'\')">'+(on?'✓ Following':'+ Follow')+'</button></div></div>'}).join("")+'</div><div class="box" style="margin-top:16px"><h4>Request a film</h4><input id="rq" class="search" placeholder="Title, and the year if you know it" style="margin:0 0 8px"><button class="btn on" style="margin:0" onclick="reqFilm()">Request on GitHub</button><div class="sub" style="margin-top:8px">Opens GitHub with the request filled in. Tap Submit there, and the film shows up here within a few minutes.</div></div>';
 }
 function filmView(f){
   const on=follow.includes(f.id);
@@ -299,11 +303,13 @@ function render(){
   const app=document.getElementById("app");
   document.querySelectorAll("#nav a").forEach(a=>a.classList.toggle("on",a.dataset.v==(h.startsWith("film-")?"films":h)));
   const rs=document.documentElement.style;rs.removeProperty("--accent");rs.removeProperty("--onacc");
-  if(h.startsWith("film-")){const f=FILMS.find(x=>"film-"+x.id==h);if(f){rs.setProperty("--accent",ART[f.id].acc);rs.setProperty("--onacc","#fff")}app.innerHTML=f?filmView(f):filmsView();}
+  if(h.startsWith("film-")){const f=FILMS.find(x=>"film-"+x.id==h);if(f){rs.setProperty("--accent",(ART[f.id]||autoArt(f)).acc);rs.setProperty("--onacc","#fff")}app.innerHTML=f?filmView(f):filmsView();}
   else app.innerHTML=h=="films"?filmsView():feedView();
 }
 addEventListener("hashchange",()=>{window.scrollTo(0,0);render()});
+window.reqFilm=()=>{const v=(document.getElementById("rq").value||"").trim();if(!v)return;window.open("https://github.com/tcolombo1613/slate/issues/new?title="+encodeURIComponent("Add: "+v)+"&body="+encodeURIComponent("Just tap Submit. This request is processed automatically."),"_blank","noopener")};
 async function loadAuto(){
+  try{const ra=await fetch("data/added.json?v="+Date.now());if(ra.ok){const add=await ra.json();add.forEach(x=>{if(x&&x.id&&!FILMS.some(f=>f.id===x.id)){x.news=x.news||[];x.cast=x.cast||[];FILMS.push(x)}})}}catch(e){}
   try{
     const r=await fetch("data/news.json?v="+Date.now());if(!r.ok)return;
     const d=await r.json();

@@ -5,7 +5,8 @@
 import fs from "node:fs";
 
 const TMDB_KEY = process.env.TMDB_KEY || "";
-const films = JSON.parse(fs.readFileSync("films.json", "utf8"));
+const readJson = (p, d) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return d; } };
+const films = [...readJson("films.json", []), ...readJson("data/added.json", [])];
 const OUT = "data/news.json", MAP = "data/tmdb-map.json";
 const read = (p, d) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return d; } };
 const prev = read(OUT, { generatedAt: null, news: {}, films: {} });
@@ -141,6 +142,7 @@ async function main() {
 
     if (TMDB_KEY) {
       try {
+        if (f.tmdbId && !tmap[f.id]?.tmdbId) tmap[f.id] = { tmdbId: f.tmdbId, tried: today };
         let id = tmap[f.id]?.tmdbId ?? null;
         const tried = tmap[f.id]?.tried;
         if (!id && (!tried || (Date.parse(today) - Date.parse(tried)) / 864e5 >= 7)) {
