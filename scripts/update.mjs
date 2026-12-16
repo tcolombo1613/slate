@@ -16,6 +16,7 @@ const UA = { "User-Agent": "Mozilla/5.0 (compatible; SlateBot/1.0)" };
 
 // Titles that are too generic to match on the title alone need an actor/director name too.
 const OVERRIDES = {
+  "american-psycho": { names: ["Luca Guadagnino", "Austin Butler", "Scott Z. Burns", "Lionsgate"] },
   "untitled-a24-vampire-movie": { query: 'vampire ("Arkasha Stevenson" OR "Hunter Schafer") A24', needPerson: true },
   "untitled-texas-chainsaw-massacre": { query: '"Texas Chainsaw Massacre" "Curry Barker"', needPerson: true },
   "survive-the-game": { needPerson: true },
@@ -25,9 +26,11 @@ const OVERRIDES = {
 
 const decode = s => s.replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<")
   .replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").trim();
+const has = (h, phrase) => (" " + h + " ").includes(" " + phrase + " ");
 const norm = s => s.toLowerCase().replace(/[\u2019']/g, "'").replace(/[^a-z0-9']+/g, " ").trim();
 
 export function people(f) {
+  if (OVERRIDES[f.id]?.names) return OVERRIDES[f.id].names;
   const bad = /none|not announced|tba|unconfirmed/i;
   const names = [];
   for (const d of f.dir.split(/&| and /)) names.push(d.split(" (")[0].trim());
@@ -49,15 +52,15 @@ const NOISE = /\b(book review|novel review|audiobook|paperback|giveaway|firearm|
 export function relevant(f, headline) {
   if (NOISE.test(headline)) return false;
   const h = norm(headline), o = OVERRIDES[f.id] || {};
-  const personHit = people(f).some(p => h.includes(norm(p)));
+  const personHit = people(f).some(p => has(h, norm(p)));
   if (o.query) return personHit;
-  if (!h.includes(norm(f.title))) return false;      // the film's title must appear
-  return isGeneric(f) ? personHit : true;            // short/common titles also need a cast or director name
+  if (!has(h, norm(f.title))) return false;      // the film's title must appear
+  return isGeneric(f) && people(f).length ? personHit : true;            // short/common titles also need a cast or director name
 }
 
 export function classify(h) {
   const s = h.toLowerCase();
-  if (/trailer|teaser|first look|first-look|clip\b/.test(s)) return "trailer";
+  if (/trailer|teaser|footage|\bclip\b/.test(s)) return "trailer";
   if (/release date|premiere|sets? .*(release|date)|dated|hits theaters|to open/.test(s)) return "release";
   if (/\bcast\b|casting|joins|join the|to star|stars? in|set to lead|boards|replaces/.test(s)) return "cast";
   if (/filming|shoot|wraps|production|greenlit|acquires|rights|post-production|begins/.test(s)) return "production";
