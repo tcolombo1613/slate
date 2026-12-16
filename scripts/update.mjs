@@ -1,0 +1,163 @@
+// Slate updater. Runs on GitHub Actions every few hours. No dependencies (Node 20+).
+// 1) Google News RSS: finds recent headlines about each film.
+// 2) TMDB (optional, needs TMDB_KEY): release dates and trailers.
+// It writes data/news.json, which the website reads.
+import fs from "node:fs";
+
+const TMDB_KEY = process.env.TMDB_KEY || "";
+const films = JSON.parse(fs.readFileSync("films.json", "utf8"));
+const OUT = "data/news.json", MAP = "data/tmdb-map.json";
+const read = (p, d) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return d; } };
+const prev = read(OUT, { generatedAt: null, news: {}, films: {} });
+const tmap = read(MAP, {});
+const today = new Date().toISOString().slice(0, 10);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const UA = { "User-Agent": "Mozilla/5.0 (compatible; SlateBot/1.0)" };
+
+// Titles that are too generic to match on the title alone need an actor/director name too.
+const OVERRIDES = {
+  "untitled-a24-vampire-movie": { query: 'vampire ("Arkasha Stevenson" OR "Hunter Schafer") A24', needPerson: true },
+  "untitled-texas-chainsaw-massacre": { query: '"Texas Chainsaw Massacre" "Curry Barker"', needPerson: true },
+  "survive-the-game": { needPerson: true },
+  "wrong-number": { needPerson: true },
+  "hotel-hotel-hotel-hotel": { needPerson: false },
+};
+
+const decode = s => s.replace(/<!\[CDATA\[|\]\]>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<")
+  .replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").trim();
+const norm = s => s.toLowerCase().replace(/[\u2019']/g, "'").replace(/[^a-z0-9']+/g, " ").trim();
+
+export function people(f) {
+  const bad = /none|not announced|tba|unconfirmed/i;
+  const names = [];
+  for (const d of f.dir.split(/&| and /)) names.push(d.split(" (")[0].trim());
+  for (const c of f.cast) names.push(c.split(" (")[0].trim());
+  return [...new Set(names)].filter(n => n && !bad.test(n) && (n.includes(" ") || n.length >= 5));
+}
+const DISTINCT = new Set(["reptilia", "cavendish", "sweatbox", "replacer"]); // rare words, safe to match on title alone
+const isGeneric = f => (OVERRIDES[f.id]?.needPerson ?? (f.title.split(/\s+/).length <= 2 && !DISTINCT.has(f.id)));
+
+export function buildQuery(f) {
+  const o = OVERRIDES[f.id] || {};
+  if (o.query) return o.query + " when:90d";
+  const t = '"' + f.title.replace(/"/g, "") + '"';
+  const ps = people(f).slice(0, 3).map(p => '"' + p + '"');
+  return t + (isGeneric(f) && ps.length ? " (" + ps.join(" OR ") + ")" : " (film OR movie)") + " when:90d";
+}
+
+export function relevant(f, headline) {
+  const h = norm(headline), o = OVERRIDES[f.id] || {};
+  const titleHit = h.includes(norm(f.title));
+  const personHit = people(f).some(p => h.includes(norm(p)));
+  if (o.query) return personHit;
+  if (isGeneric(f)) return titleHit && personHit;
+  return titleHit || (personHit && /\b(film|movie|trailer|cast|casting|release|premiere)\b/.test(h));
+}
+
+export function classify(h) {
+  const s = h.toLowerCase();
+  if (/trailer|teaser|first look|first-look|clip\b/.test(s)) return "trailer";
+  if (/release date|premiere|sets? .*(release|date)|dated|hits theaters|to open/.test(s)) return "release";
+  if (/\bcast\b|casting|joins|join the|to star|stars? in|set to lead|boards|replaces/.test(s)) return "cast";
+  if (/filming|shoot|wraps|production|greenlit|acquires|rights|post-production|begins/.test(s)) return "production";
+  return "buzz";
+}
+
+export function parseRss(xml) {
+  const items = [];
+  for (const m of xml.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
+    const b = m[1], get = t => { const x = b.match(new RegExp("<" + t + "[^>]*>([\\s\\S]*?)</" + t + ">")); return x ? decode(x[1]) : ""; };
+    let title = get("title"), source = get("source");
+    const i = title.lastIndexOf(" - ");
+    if (i > 0) { if (!source) source = title.slice(i + 3); title = title.slice(0, i); }
+    const dt = new Date(get("pubDate"));
+    items.push({ h: title, s: source || "News", u: get("link"), d: isNaN(dt) ? today : dt.toISOString().slice(0, 10) });
+  }
+  return items;
+}
+
+async function filmNews(f) {
+  const url = "https://news.google.com/rss/search?q=" + encodeURIComponent(buildQuery(f)) + "&hl=en-US&gl=US&ceid=US:en";
+  const r = await fetch(url, { headers: UA });
+  if (!r.ok) throw new Error("Google News " + r.status);
+  return parseRss(await r.text())
+    .filter(x => x.u.startsWith("https://") && relevant(f, x.h))
+    .slice(0, 8)
+    .map(x => ({ d: x.d, t: classify(x.h), h: x.h, p: "Auto-detected from Google News.", s: x.s, u: x.u }));
+}
+
+async function tmdb(path, params = {}) {
+  const u = new URL("https://api.themoviedb.org/3" + path);
+  u.searchParams.set("api_key", TMDB_KEY);
+  for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
+  const r = await fetch(u, { headers: UA });
+  if (!r.ok) throw new Error("TMDB " + r.status);
+  return r.json();
+}
+
+async function findTmdb(f) {
+  const first = norm(f.dir.split(/&| and /)[0].split(" (")[0]);
+  if (!first || first === "tba") return null;
+  const res = await tmdb("/search/movie", { query: f.title, include_adult: "false" });
+  for (const c of (res.results || []).slice(0, 6)) {
+    if (c.release_date && c.release_date < "2022-01-01") continue;
+    const cr = await tmdb("/movie/" + c.id + "/credits");
+    const dirs = (cr.crew || []).filter(x => x.job === "Director").map(x => norm(x.name));
+    if (dirs.some(n => n === first || n.includes(first) || first.includes(n))) return c.id;
+  }
+  return null;
+}
+
+async function filmExtras(f, id) {
+  const d = await tmdb("/movie/" + id, { append_to_response: "videos" });
+  const vids = (d.videos?.results || []).filter(v => v.site === "YouTube" && ["Trailer", "Teaser"].includes(v.type));
+  vids.sort((a, b) => (b.type === "Trailer") - (a.type === "Trailer") || (b.published_at || "").localeCompare(a.published_at || ""));
+  return {
+    tmdbId: id, releaseDate: d.release_date || null, status: d.status || null,
+    trailerUrl: vids[0] ? "https://www.youtube.com/watch?v=" + vids[0].key : null,
+    tmdbUrl: "https://www.themoviedb.org/movie/" + id,
+  };
+}
+
+async function main() {
+  const out = { generatedAt: new Date().toISOString(), news: {}, films: { ...(prev.films || {}) } };
+  let newsErr = 0, newCount = 0;
+  for (const f of films) {
+    const old = prev.news?.[f.id] || [];
+    let fresh = [];
+    try { fresh = await filmNews(f); } catch (e) { newsErr++; console.log("news fail", f.id, e.message); }
+    const seen = new Set(), merged = [];
+    for (const n of [...fresh, ...old]) {
+      const key = norm(n.h).slice(0, 80);
+      if (seen.has(n.u) || seen.has(key)) continue;
+      seen.add(n.u); seen.add(key); merged.push(n);
+    }
+    newCount += merged.filter(n => !old.some(o => o.u === n.u)).length;
+    out.news[f.id] = merged.sort((a, b) => b.d.localeCompare(a.d)).slice(0, 15);
+
+    if (TMDB_KEY) {
+      try {
+        let id = tmap[f.id]?.tmdbId ?? null;
+        const tried = tmap[f.id]?.tried;
+        if (!id && (!tried || (Date.parse(today) - Date.parse(tried)) / 864e5 >= 7)) {
+          id = await findTmdb(f);
+          tmap[f.id] = { tmdbId: id, tried: today };
+        }
+        if (id) {
+          const ex = await filmExtras(f, id), before = prev.films?.[f.id] || {};
+          out.films[f.id] = ex;
+          if (ex.trailerUrl && ex.trailerUrl !== before.trailerUrl)
+            out.news[f.id].unshift({ d: today, t: "trailer", h: "A trailer or teaser is listed for " + f.title, p: "TMDB lists a new video.", s: "TMDB", u: ex.trailerUrl });
+          if (ex.releaseDate && ex.releaseDate !== before.releaseDate)
+            out.news[f.id].unshift({ d: today, t: "release", h: "Release date listed: " + ex.releaseDate, p: "TMDB shows a release date for " + f.title + ".", s: "TMDB", u: ex.tmdbUrl });
+        }
+      } catch (e) { console.log("tmdb fail", f.id, e.message); }
+    }
+    await sleep(350);
+  }
+  fs.writeFileSync(OUT, JSON.stringify(out));
+  fs.writeFileSync(MAP, JSON.stringify(tmap));
+  console.log(`Done. ${films.length} films, ${newCount} new items, ${newsErr} news errors, TMDB ${TMDB_KEY ? "on" : "off"}.`);
+  if (newsErr > films.length / 2) process.exitCode = 1;
+}
+if (import.meta.url === "file://" + process.argv[1]) await main();
