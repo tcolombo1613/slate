@@ -17,6 +17,38 @@ async function tmdb(path, params = {}) {
   return r.json();
 }
 
+
+// ---- Manual entry: the request body carries the details typed on the site ----
+let ev = {}; try { ev = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH || "", "utf8")); } catch {}
+const body = process.env.ISSUE_BODY || ev.issue?.body || "";
+const issueUrl = process.env.ISSUE_URL || ev.issue?.html_url || "";
+if (/^\s*Manual:\s*yes\b/im.test(body)) {
+  const field = n => { const m = body.match(new RegExp("^\\s*" + n + ":[ \\t]*(.*)$", "im")); return m ? m[1].trim() : ""; };
+  const clip = (t, n) => t.replace(/[<>]/g, "").slice(0, n).trim();
+  const title = clip(raw, 100);
+  const dir = clip(field("Director"), 100) || "TBA";
+  const cast = field("Cast").split(",").map(x => clip(x, 60)).filter(Boolean).slice(0, 10);
+  const status = clip(field("Status"), 60) || "In development";
+  const plot = clip(field("Plot"), 400) || "No plot summary yet.";
+  let src = field("Source");
+  if (!/^https:\/\/[^\s]+$/.test(src)) src = "";
+  const added0 = readJson("data/added.json", []), base0 = readJson("films.json", []);
+  const id = slug(title);
+  if (!title || !id) { say(false, "I need a title to add a film manually."); process.exit(0); }
+  if ([...base0, ...added0].some(f => f.id === id)) { say(false, `"${title}" is already on Slate.`); process.exit(0); }
+  const film = {
+    id, title, dir, status: "Added manually \u00b7 " + status,
+    logline: plot, cast: cast.length ? cast : ["None announced yet"],
+    crew: "These details were entered by hand and have not been checked. Added on " + today + (src ? ". Source: " + src : "."),
+    trailer: null, release: "No release date announced yet.", manual: true,
+    news: [{ d: today, t: "production", h: "Added to Slate manually", p: "News will appear here as it is found by the automatic search.", s: src ? new URL(src).hostname.replace(/^www\./, "") : "Slate", u: src || issueUrl || "https://github.com" }],
+  };
+  added0.push(film);
+  fs.writeFileSync("data/added.json", JSON.stringify(added0));
+  say(true, `Added **${title}** using the details you entered (director: ${dir}). They aren't checked against anything, and the page says so. News will start to appear over the next few hours.`);
+  process.exit(0);
+}
+
 const ym = raw.match(/\b(20[2-3]\d)\b/);
 const year = ym ? ym[1] : "";
 const query = raw.replace(/\(?\b20[2-3]\d\b\)?/, "").replace(/\s+/g, " ").trim();
