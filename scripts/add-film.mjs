@@ -4,7 +4,15 @@ const KEY = process.env.TMDB_KEY || "";
 const RESULT = process.env.RESULT_PATH || "/tmp/result.json";
 const raw = (process.env.ISSUE_TITLE || "").replace(/^\s*add\s*:\s*/i, "").trim();
 const today = new Date().toISOString().slice(0, 10);
-const say = (ok, message) => { fs.writeFileSync(RESULT, JSON.stringify({ ok, message })); console.log(ok ? "ADDED" : "SKIPPED", message); };
+let ev = {}; try { ev = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH || "", "utf8")); } catch {}
+const say = (ok, message) => {
+  fs.writeFileSync(RESULT, JSON.stringify({ ok, message })); console.log(ok ? "ADDED" : "SKIPPED", message);
+  try { // keep a log of every request, so the site can show what was and wasn't added
+    const arr = JSON.parse(fs.readFileSync("data/requests.json", "utf8"));
+    arr.push({ issue: ev.issue?.number ?? null, d: today, title: raw, status: ok ? "added" : "skipped", msg: message.replace(/[*`]/g, "").slice(0, 220) });
+    fs.writeFileSync("data/requests.json", JSON.stringify(arr.slice(-200)));
+  } catch {}
+};
 const readJson = (p, d) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return d; } };
 const slug = s => s.toLowerCase().replace(/[\u2019']/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 
@@ -19,7 +27,6 @@ async function tmdb(path, params = {}) {
 
 
 // ---- Manual entry: the request body carries the details typed on the site ----
-let ev = {}; try { ev = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH || "", "utf8")); } catch {}
 const body = process.env.ISSUE_BODY || ev.issue?.body || "";
 const issueUrl = process.env.ISSUE_URL || ev.issue?.html_url || "";
 if (/^\s*Manual:\s*yes\b/im.test(body)) {
