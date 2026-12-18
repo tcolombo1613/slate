@@ -113,12 +113,27 @@ async function findTmdb(f) {
   return null;
 }
 
+export function parseReleases(rd) {
+  const ok = [];
+  for (const c of rd?.results || []) for (const r of c.release_dates || [])
+    if (r.release_date) ok.push({ cc: c.iso_3166_1, type: r.type, date: r.release_date.slice(0, 10), note: (r.note || "").trim() });
+  const byDate = (a, b) => (b.cc === "US") - (a.cc === "US") || a.date.localeCompare(b.date);
+  const seen = new Set(), premieres = [];
+  for (const x of ok.filter(x => x.type === 1).sort((a, b) => a.date.localeCompare(b.date))) {
+    const k = x.date + x.note; if (seen.has(k)) continue; seen.add(k);
+    premieres.push({ date: x.date, note: x.note, country: x.cc });
+  }
+  const wide = ok.filter(x => x.type === 3).sort(byDate), ltd = ok.filter(x => x.type === 2).sort(byDate), dig = ok.filter(x => x.type === 4).sort(byDate);
+  const th = wide[0] ? { date: wide[0].date, country: wide[0].cc, kind: "wide" } : ltd[0] ? { date: ltd[0].date, country: ltd[0].cc, kind: "limited" } : null;
+  return { premieres: premieres.slice(0, 6), theatrical: th, digital: dig[0] ? { date: dig[0].date, country: dig[0].cc } : null };
+}
+
 async function filmExtras(f, id) {
-  const d = await tmdb("/movie/" + id, { append_to_response: "videos" });
+  const d = await tmdb("/movie/" + id, { append_to_response: "videos,release_dates" });
   const vids = (d.videos?.results || []).filter(v => v.site === "YouTube" && ["Trailer", "Teaser"].includes(v.type));
   vids.sort((a, b) => (b.type === "Trailer") - (a.type === "Trailer") || (b.published_at || "").localeCompare(a.published_at || ""));
   return {
-    tmdbId: id, releaseDate: d.release_date || null, status: d.status || null,
+    tmdbId: id, releaseDate: d.release_date || null, releases: parseReleases(d.release_dates), status: d.status || null,
     trailerUrl: vids[0] ? "https://www.youtube.com/watch?v=" + vids[0].key : null,
     tmdbUrl: "https://www.themoviedb.org/movie/" + id,
   };
