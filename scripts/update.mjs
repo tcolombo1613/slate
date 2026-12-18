@@ -1,6 +1,6 @@
 // Slate updater. Runs on GitHub Actions every few hours. No dependencies (Node 20+).
 // 1) Google News RSS: finds recent headlines about each film.
-// 2) TMDB (optional, needs TMDB_KEY): release dates and trailers.
+// 2) TMDB (optional, needs TMDB_KEY): release dates by type (festival, theatrical, digital) and trailers.
 // It writes data/news.json, which the website reads.
 import fs from "node:fs";
 
