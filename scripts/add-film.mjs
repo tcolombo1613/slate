@@ -37,6 +37,7 @@ if (/^\s*Manual:\s*yes\b/im.test(body)) {
   const cast = field("Cast").split(",").map(x => clip(x, 60)).filter(Boolean).slice(0, 10);
   const status = clip(field("Status"), 60) || "In development";
   const plot = clip(field("Plot"), 400) || "No plot summary yet.";
+  const genre = clip(field("Genre"), 30);
   let src = field("Source");
   if (!/^https:\/\/[^\s]+$/.test(src)) src = "";
   const added0 = readJson("data/added.json", []), base0 = readJson("films.json", []);
@@ -44,7 +45,7 @@ if (/^\s*Manual:\s*yes\b/im.test(body)) {
   if (!title || !id) { say(false, "I need a title to add a film manually."); process.exit(0); }
   if ([...base0, ...added0].some(f => f.id === id)) { say(false, `"${title}" is already on Slate.`); process.exit(0); }
   const film = {
-    id, title, dir, status: "Added manually \u00b7 " + status,
+    id, title, dir, genres: genre ? [genre] : [], status: "Added manually \u00b7 " + status,
     logline: plot, cast: cast.length ? cast : ["None announced yet"],
     crew: "These details were entered by hand and have not been checked. Added on " + today + (src ? ". Source: " + src : "."),
     trailer: null, release: "No release date announced yet.", manual: true,
@@ -83,7 +84,7 @@ const dirs = (pick.credits?.crew || []).filter(x => x.job === "Director").map(x 
 const cast = (pick.credits?.cast || []).slice(0, 6).map(x => x.name);
 const rd = pick.release_date || "";
 const film = {
-  id, tmdbId: pick.id, title: pick.title,
+  id, tmdbId: pick.id, title: pick.title, genres: (pick.genres || []).map(g => g.name),
   dir: dirs.length ? dirs.slice(0, 2).join(" & ") : "TBA",
   status: "Added by request \u00b7 " + (pick.status || "Announced") + (rd ? " \u00b7 " + rd : ""),
   logline: pick.overview || "No plot summary is available yet.",

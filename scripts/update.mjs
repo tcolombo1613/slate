@@ -133,7 +133,7 @@ async function filmExtras(f, id) {
   const vids = (d.videos?.results || []).filter(v => v.site === "YouTube" && ["Trailer", "Teaser"].includes(v.type));
   vids.sort((a, b) => (b.type === "Trailer") - (a.type === "Trailer") || (b.published_at || "").localeCompare(a.published_at || ""));
   return {
-    tmdbId: id, releaseDate: d.release_date || null, releases: parseReleases(d.release_dates), status: d.status || null,
+    tmdbId: id, genres: (d.genres || []).map(g => g.name), releaseDate: d.release_date || null, releases: parseReleases(d.release_dates), status: d.status || null,
     trailerUrl: vids[0] ? "https://www.youtube.com/watch?v=" + vids[0].key : null,
     tmdbUrl: "https://www.themoviedb.org/movie/" + id,
   };
