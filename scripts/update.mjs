@@ -17,6 +17,8 @@ const UA = { "User-Agent": "Mozilla/5.0 (compatible; SlateBot/1.0)" };
 
 // Titles that are too generic to match on the title alone need an actor/director name too.
 const OVERRIDES = {
+  "sinkhole": { names: ["Jordan Peele", "Issa Rae", "Leyna Krow"], needPerson: true },
+  "bunny": { names: ["Mona Awad", "Bad Robot"], needPerson: true },
   "american-psycho": { names: ["Luca Guadagnino", "Austin Butler", "Scott Z. Burns", "Lionsgate"] },
   "untitled-a24-vampire-movie": { query: 'vampire ("Arkasha Stevenson" OR "Hunter Schafer") A24', needPerson: true },
   "untitled-texas-chainsaw-massacre": { query: '"Texas Chainsaw Massacre" "Curry Barker"', needPerson: true },
@@ -49,13 +51,17 @@ export function buildQuery(f) {
   return t + (isGeneric(f) && ps.length ? " (" + ps.join(" OR ") + ")" : " (film OR movie)") + " when:90d";
 }
 
-const NOISE = /\b(book review|novel review|audiobook|paperback|giveaway|firearm|shotgun|rifle|stock for|coupon|horoscope)\b/i;
+const NOISE = /\b(book review|novel review|audiobook|paperback|giveaway|firearm|shotgun|rifle|stock for|coupon|horoscope|birthdays?|obituary|dies aged|bugs bunny|looney tunes|space jam|out of control|sinkholes? (opens|swallow|threat|damage)|mansion|real estate)\b/i;
+// Ordinary-word titles also need a film word in the headline, so everyday news does not match.
+const STRICT = new Set(["sinkhole", "famous", "control", "bunny", "art", "violet", "dragon", "hyena", "rapture", "polaris", "sacrifice", "enemies", "brides", "cupid", "fonda", "peaches", "palette", "seeker", "replacer", "peaked"]);
+const CTX = /\b(film|movie|cast|casting|trailer|teaser|release|premiere|director|directs|directed|directing|star|stars|starring|screenplay|studio|hollywood|series|festival|oscar|netflix|a24|neon|sundance|production|filming|shoot|sequel|remake|adaptation|role|lead|joins|boards|poster|first look|thriller|horror|comedy|drama|biopic|actor|actress|producer|lionsgate|universal|paramount|disney|sony|reveals?|teases?|confirms?|announces?|reunites?|attached|opposite|signs)\b/i;
 export function relevant(f, headline) {
   if (NOISE.test(headline)) return false;
   const h = norm(headline), o = OVERRIDES[f.id] || {};
   const personHit = people(f).some(p => has(h, norm(p)));
   if (o.query) return personHit;
   if (!has(h, norm(f.title))) return false;      // the film's title must appear
+  if (STRICT.has(f.id)) return personHit && CTX.test(headline);
   return isGeneric(f) && people(f).length ? personHit : true;            // short/common titles also need a cast or director name
 }
 
