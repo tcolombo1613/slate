@@ -20,8 +20,8 @@ const OVERRIDES = {
   "sinkhole": { names: ["Jordan Peele", "Issa Rae", "Leyna Krow"], needPerson: true },
   "bunny": { names: ["Mona Awad", "Bad Robot"], needPerson: true },
   "american-psycho": { names: ["Luca Guadagnino", "Austin Butler", "Scott Z. Burns", "Lionsgate"] },
-  "untitled-a24-vampire-movie": { query: 'vampire ("Arkasha Stevenson" OR "Hunter Schafer") A24', needPerson: true },
-  "untitled-texas-chainsaw-massacre": { query: '"Texas Chainsaw Massacre" "Curry Barker"', needPerson: true },
+  "untitled-a24-vampire-movie": { mustHave: /vampire/i, query: 'vampire ("Arkasha Stevenson" OR "Hunter Schafer") A24', needPerson: true },
+  "untitled-texas-chainsaw-massacre": { mustHave: /chain ?saw/i, query: '"Texas Chainsaw Massacre" "Curry Barker"', needPerson: true },
   "survive-the-game": { needPerson: true },
   "wrong-number": { needPerson: true },
   "hotel-hotel-hotel-hotel": { needPerson: false },
@@ -40,7 +40,7 @@ export function people(f) {
   for (const c of f.cast) names.push(c.split(" (")[0].trim());
   return [...new Set(names)].filter(n => n && !bad.test(n) && (n.includes(" ") || n.length >= 5));
 }
-const DISTINCT = new Set(["cavendish", "sweatbox", "replacer"]); // rare words, safe to match on title alone
+const DISTINCT = new Set(["sweatbox"]); // rare words, safe to match on title alone
 const isGeneric = f => (OVERRIDES[f.id]?.needPerson ?? (f.title.split(/\s+/).length <= 2 && !DISTINCT.has(f.id)));
 
 export function buildQuery(f) {
@@ -51,12 +51,15 @@ export function buildQuery(f) {
   return t + (isGeneric(f) && ps.length ? " (" + ps.join(" OR ") + ")" : " (film OR movie)") + " when:90d";
 }
 
-const NOISE = /\b(book review|novel review|audiobook|paperback|giveaway|firearm|shotgun|rifle|stock for|coupon|horoscope|birthdays?|obituary|dies aged|bugs bunny|looney tunes|space jam|out of control|sinkholes? (opens|swallow|threat|damage)|mansion|real estate)\b/i;
+const NOISE = /\b(book review|novel review|audiobook|paperback|giveaway|firearm|shotgun|rifle|stock for|coupon|horoscope|birthdays?|obituary|dies aged|bugs bunny|looney tunes|space jam|out of control|sinkholes? (opens|swallow|threat|damage)|mansion|real estate|(most|so|very|world|ever) famous|(changed|changing|redefin\w+) the face of horror)\b/i;
 // Ordinary-word titles also need a film word in the headline, so everyday news does not match.
-const STRICT = new Set(["sinkhole", "famous", "control", "bunny", "art", "violet", "dragon", "hyena", "rapture", "polaris", "sacrifice", "enemies", "brides", "cupid", "fonda", "peaches", "palette", "seeker", "replacer", "peaked"]);
-const CTX = /\b(film|movie|cast|casting|trailer|teaser|release|premiere|director|directs|directed|directing|star|stars|starring|screenplay|studio|hollywood|series|festival|oscar|netflix|a24|neon|sundance|production|filming|shoot|sequel|remake|adaptation|role|lead|joins|boards|poster|first look|thriller|horror|comedy|drama|biopic|actor|actress|producer|lionsgate|universal|paramount|disney|sony|reveals?|teases?|confirms?|announces?|reunites?|attached|opposite|signs)\b/i;
+const BAD_SOURCE = /(^https?:|\.co\.id|\.id$|peradaban|demokratis|limapagi|cwibc|karlobag|facebook|25yearslater|howl\.link|newsbreak)/i;
+export const okSource = s => !BAD_SOURCE.test(s || "");
+const STRICT = new Set(["sinkhole", "famous", "control", "bunny", "art", "violet", "dragon", "hyena", "rapture", "polaris", "sacrifice", "enemies", "brides", "cupid", "fonda", "peaches", "palette", "seeker", "replacer", "peaked", "cavendish"]);
+const CTX = /\b(film|movie|cast|casting|trailer|teaser|release|premiere|director|directs|directed|directing|star|stars|starring|screenplay|studio|hollywood|series|festival|oscar|netflix|a24|neon|sundance|production|filming|shoot|sequel|remake|adaptation|role|lead|joins|boards|poster|first look|thriller|horror|comedy|drama|biopic|actor|actress|producer|lionsgate|universal|paramount|disney|sony|reveals?|review|reviews|teases?|confirms?|announces?|reunites?|attached|opposite|signs)\b/i;
 export function relevant(f, headline) {
   if (NOISE.test(headline)) return false;
+  if (OVERRIDES[f.id]?.mustHave && !OVERRIDES[f.id].mustHave.test(headline)) return false;
   const h = norm(headline), o = OVERRIDES[f.id] || {};
   const personHit = people(f).some(p => has(h, norm(p)));
   if (o.query) return personHit;
@@ -92,7 +95,7 @@ async function filmNews(f) {
   const r = await fetch(url, { headers: UA });
   if (!r.ok) throw new Error("Google News " + r.status);
   return parseRss(await r.text())
-    .filter(x => x.u.startsWith("https://") && relevant(f, x.h))
+    .filter(x => x.u.startsWith("https://") && okSource(x.s) && relevant(f, x.h))
     .slice(0, 8)
     .map(x => ({ d: x.d, t: classify(x.h), h: x.h, p: "Auto-detected from Google News.", s: x.s, u: x.u }));
 }
@@ -149,7 +152,7 @@ async function main() {
   const out = { generatedAt: new Date().toISOString(), news: {}, films: { ...(prev.films || {}) } };
   let newsErr = 0, newCount = 0;
   for (const f of films) {
-    const old = (prev.news?.[f.id] || []).filter(n => n.s === "TMDB" || relevant(f, n.h)); // re-check old items too
+    const old = (prev.news?.[f.id] || []).filter(n => n.s === "TMDB" || (okSource(n.s) && relevant(f, n.h))); // re-check old items too
     let fresh = [];
     try { fresh = await filmNews(f); } catch (e) { newsErr++; console.log("news fail", f.id, e.message); }
     const seen = new Set(), merged = [];
