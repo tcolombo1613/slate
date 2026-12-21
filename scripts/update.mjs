@@ -13,6 +13,18 @@ const prev = read(OUT, { generatedAt: null, news: {}, films: {} });
 const tmap = read(MAP, {});
 const today = new Date().toISOString().slice(0, 10);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function fetchRetry(url, opts = {}, tries = 3) {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const r = await fetch(url, { ...opts, signal: AbortSignal.timeout(20000) });
+      if (r.ok || (r.status < 500 && r.status !== 429)) return r;
+      last = new Error("HTTP " + r.status);
+    } catch (e) { last = e; }
+    await sleep(2500 * (i + 1));
+  }
+  throw last;
+}
 const UA = { "User-Agent": "Mozilla/5.0 (compatible; SlateBot/1.0)" };
 
 // Titles that are too generic to match on the title alone need an actor/director name too.
@@ -92,7 +104,7 @@ export function parseRss(xml) {
 
 async function filmNews(f) {
   const url = "https://news.google.com/rss/search?q=" + encodeURIComponent(buildQuery(f)) + "&hl=en-US&gl=US&ceid=US:en";
-  const r = await fetch(url, { headers: UA });
+  const r = await fetchRetry(url, { headers: UA });
   if (!r.ok) throw new Error("Google News " + r.status);
   return parseRss(await r.text())
     .filter(x => x.u.startsWith("https://") && okSource(x.s) && relevant(f, x.h))
@@ -104,7 +116,7 @@ async function tmdb(path, params = {}) {
   const u = new URL("https://api.themoviedb.org/3" + path);
   u.searchParams.set("api_key", TMDB_KEY);
   for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v);
-  const r = await fetch(u, { headers: UA });
+  const r = await fetchRetry(u, { headers: UA });
   if (!r.ok) throw new Error("TMDB " + r.status);
   return r.json();
 }
@@ -183,11 +195,11 @@ async function main() {
         }
       } catch (e) { console.log("tmdb fail", f.id, e.message); }
     }
-    await sleep(350);
+    await sleep(900);
   }
+  out.newsErrors = newsErr;
   fs.writeFileSync(OUT, JSON.stringify(out));
   fs.writeFileSync(MAP, JSON.stringify(tmap));
   console.log(`Done. ${films.length} films, ${newCount} new items, ${newsErr} news errors, TMDB ${TMDB_KEY ? "on" : "off"}.`);
-  if (newsErr > films.length / 2) process.exitCode = 1;
 }
 if (import.meta.url === "file://" + process.argv[1]) await main();

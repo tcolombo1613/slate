@@ -388,7 +388,7 @@ async function loadAuto(){
       if(x){if(x.trailerUrl&&/^https:\/\//.test(x.trailerUrl)&&!f.trailer)f.trailer=x.trailerUrl;if(x.releaseDate)f.tmdbRelease=fmt(x.releaseDate);if(x.releases)f.tmdbRel=x.releases;if(x.genres&&x.genres.length&&!(f.genres&&f.genres.length))f.genres=x.genres}
     });
     const note=document.getElementById("note");
-    if(d.generatedAt&&note)note.textContent="News auto-checked "+new Date(d.generatedAt).toLocaleString([],{dateStyle:"medium",timeStyle:"short"})+". Items without an \u201cauto\u201d tag were researched by Claude on Dec 11, 2026.";
+    if(d.generatedAt&&note)note.textContent="News auto-checked "+new Date(d.generatedAt).toLocaleString([],{dateStyle:"medium",timeStyle:"short"})+(d.newsErrors>5?" (some news sources were busy, so a few films may be behind)":"")+". Items without an \u201cauto\u201d tag were researched by Claude on Dec 11, 2026.";
     render();
   }catch(e){}
 }
