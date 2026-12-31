@@ -160,6 +160,9 @@ async function filmExtras(f, id) {
   };
 }
 
+const cutoff = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
+const longOut = ex => [ex?.releases?.theatrical?.date, ex?.releases?.digital?.date].some(d => d && d <= cutoff);
+
 async function main() {
   const out = { generatedAt: new Date().toISOString(), news: {}, films: { ...(prev.films || {}) } };
   let newsErr = 0, newCount = 0;
@@ -167,6 +170,7 @@ async function main() {
     const old = (prev.news?.[f.id] || []).filter(n => n.s === "TMDB" || (okSource(n.s) && relevant(f, n.h))); // re-check old items too
     let fresh = [];
     try { fresh = await filmNews(f); } catch (e) { newsErr++; console.log("news fail", f.id, e.message); }
+    if (longOut(prev.films?.[f.id])) { out.news[f.id] = old; continue; } // out for 60+ days: keep what we have
     const seen = new Set(), merged = [];
     for (const n of [...fresh, ...old]) {
       const key = norm(n.h).slice(0, 80);
