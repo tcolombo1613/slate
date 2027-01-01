@@ -160,17 +160,17 @@ async function filmExtras(f, id) {
   };
 }
 
-const cutoff = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10);
-const longOut = ex => [ex?.releases?.theatrical?.date, ex?.releases?.digital?.date].some(d => d && d <= cutoff);
+// A film counts as released once its theatrical or streaming date has passed. We stop collecting news for it then.
+const isReleased = ex => [ex?.releases?.theatrical?.date, ex?.releases?.digital?.date].some(d => d && d <= today);
 
 async function main() {
   const out = { generatedAt: new Date().toISOString(), news: {}, films: { ...(prev.films || {}) } };
   let newsErr = 0, newCount = 0;
   for (const f of films) {
     const old = (prev.news?.[f.id] || []).filter(n => n.s === "TMDB" || (okSource(n.s) && relevant(f, n.h))); // re-check old items too
+    const released = isReleased(prev.films?.[f.id]);
     let fresh = [];
-    try { fresh = await filmNews(f); } catch (e) { newsErr++; console.log("news fail", f.id, e.message); }
-    if (longOut(prev.films?.[f.id])) { out.news[f.id] = old; continue; } // out for 60+ days: keep what we have
+    if (!released) { try { fresh = await filmNews(f); } catch (e) { newsErr++; console.log("news fail", f.id, e.message); } }
     const seen = new Set(), merged = [];
     for (const n of [...fresh, ...old]) {
       const key = norm(n.h).slice(0, 80);
@@ -178,7 +178,7 @@ async function main() {
       seen.add(n.u); seen.add(key); merged.push(n);
     }
     newCount += merged.filter(n => !old.some(o => o.u === n.u)).length;
-    out.news[f.id] = merged.sort((a, b) => b.d.localeCompare(a.d)).slice(0, 15);
+    out.news[f.id] = released ? old : merged.sort((a, b) => b.d.localeCompare(a.d)).slice(0, 15);
 
     if (TMDB_KEY) {
       try {
@@ -192,14 +192,14 @@ async function main() {
         if (id) {
           const ex = await filmExtras(f, id), before = prev.films?.[f.id] || {};
           out.films[f.id] = ex;
-          if (ex.trailerUrl && ex.trailerUrl !== before.trailerUrl)
+          if (!released && ex.trailerUrl && ex.trailerUrl !== before.trailerUrl)
             out.news[f.id].unshift({ d: today, t: "trailer", h: "A trailer or teaser is listed for " + f.title, p: "TMDB lists a new video.", s: "TMDB", u: ex.trailerUrl });
-          if (ex.releaseDate && ex.releaseDate !== before.releaseDate && ex.releaseDate > today)
+          if (!released && ex.releaseDate && ex.releaseDate !== before.releaseDate && ex.releaseDate > today)
             out.news[f.id].unshift({ d: today, t: "release", h: "Release date listed: " + ex.releaseDate, p: "TMDB shows a release date for " + f.title + ".", s: "TMDB", u: ex.tmdbUrl });
         }
       } catch (e) { console.log("tmdb fail", f.id, e.message); }
     }
-    await sleep(900);
+    if (!released) await sleep(900);
   }
   out.newsErrors = newsErr;
   fs.writeFileSync(OUT, JSON.stringify(out));
